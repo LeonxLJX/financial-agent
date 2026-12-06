@@ -13,9 +13,43 @@ Run:
 
 import streamlit as st
 
-from mock_data import get_evidence_blocks, metric_sources, EvidenceBlock
+from mock_data import get_evidence_blocks, metric_sources, EvidenceBlock, get_mock_facts
 from consistency import compare_sources, format_inconsistency
 from confidence import score as confidence_score, ConfidenceResult
+
+
+# ---------------------------------------------------------------------------
+# Adapter — Fact or EvidenceBlock → uniform dict with all display fields.
+# app.py used to work on EvidenceBlock directly; now everything flows via Fact.
+# This adapter keeps app.py UI code unchanged.
+# ---------------------------------------------------------------------------
+
+def _adapt(item):
+    """Fact | EvidenceBlock → uniform {page, source_type, bbox, text_snippet, footnote_id, value, unit}"""
+    if hasattr(item, "source") and item.source is not None and hasattr(item, "metric_id"):
+        # It's a Fact
+        s = item.source
+        return {
+            "page": s.page,
+            "source_type": s.source_type,
+            "bbox": s.bbox,
+            "text_snippet": s.text_snippet,
+            "footnote_id": s.footnote_id,
+            "value": item.value,
+            "unit": item.unit,
+            "source": s,
+        }
+    # EvidenceBlock (raw ingest)
+    return {
+        "page": item.page,
+        "source_type": item.source_type,
+        "bbox": item.bbox,
+        "text_snippet": item.text_snippet,
+        "footnote_id": item.footnote_id,
+        "value": getattr(item, "value", None),
+        "unit": getattr(item, "unit", ""),
+        "source": None,
+    }
 
 # ---------------------------------------------------------------------------
 # Page config + session state
@@ -43,15 +77,19 @@ def render_pdf_preview(blocks):
     or an iframe+PDF.js that renders the actual PDF and overlays bboxes.
     For the skeleton, show a simulated page card with the bbox highlighted
     as a red box overlaid on a page-numbered card.
+
+    Accepts both EvidenceBlock (raw) and Fact (normalized) — adapt() handles.
     """
     if not blocks:
         st.info("Click a superscript in the answer panel to jump to a source.")
         return
 
+    blocks = [_adapt(b) for b in blocks]
+
     # Group blocks by page
     pages = {}
     for b in blocks:
-        pages.setdefault(b.page, []).append(b)
+        pages.setdefault(b["page"], []).append(b)
 
     tabs = st.tabs([f"Page {p}" for p in sorted(pages.keys())])
     for tab, page_num in zip(tabs, sorted(pages.keys())):
@@ -59,7 +97,7 @@ def render_pdf_preview(blocks):
             st.markdown(f"**Page {page_num} of mock annual report**")
             # Fake PDF page card
             for b in pages[page_num]:
-                x0, y0, x1, y1 = b.bbox
+                x0, y0, x1, y1 = b["bbox"]
                 st.markdown(
                     f"""
                     <div style="
@@ -73,11 +111,11 @@ def render_pdf_preview(blocks):
                         <span style="color:#ff4b4b; font-weight:600; font-size:12px;">
                             HIGHLIGHTED · bbox ({x0},{y0})-({x1},{y1})
                         </span><br>
-                        <span style="font-size:14px;">{b.text_snippet}</span><br>
+                        <span style="font-size:14px;">{b['text_snippet']}</span><br>
                         <span style="color:#888; font-size:12px;">
-                            Source: {b.source_type} · 
-                            Footnote: {b.footnote_id or '—'} · 
-                            Value: {b.value} {b.unit}
+                            Source: {b['source_type']} · 
+                            Footnote: {b['footnote_id'] or '—'} · 
+                            Value: {b['value']} {b['unit']}
                         </span>
                     </div>
                     """,
@@ -109,7 +147,11 @@ CONFIDENCE_EMOJI = {
 
 
 def build_answer(metric: str, conf: ConfidenceResult, blocks: list):
-    """Render the answer card with superscripts that become clickable."""
+    """Render the answer card with superscripts that become clickable.
+
+    blocks can be Facts (unified pipeline output) or EvidenceBlocks (raw).
+    _adapt() normalizes them both to dicts.
+    """
     st.subheader(f"📊 {LABEL.get(metric, metric)}")
 
     if conf.should_refuse:
@@ -135,13 +177,14 @@ def build_answer(metric: str, conf: ConfidenceResult, blocks: list):
         return
 
     # Good to answer — take the mean value
-    mean_val = sum(b.value for b in blocks) / len(blocks)
-    unit = blocks[0].unit
+    blocks = [_adapt(b) for b in blocks]
+    mean_val = sum(b["value"] for b in blocks) / len(blocks)
+    unit = blocks[0]["unit"]
 
     # Build superscript list: [1], [2], [3] ...
     sup_labels = []
     for i, b in enumerate(blocks):
-        sup_labels.append(f"[<span title='p{b.page} · {b.source_type}'>{i+1}</span>]")
+        sup_labels.append(f"[<span title='p{b['page']} · {b['source_type']}'>{i+1}</span>]")
     sup_html = " ".join(sup_labels)
 
     st.markdown(
@@ -160,8 +203,18 @@ def build_answer(metric: str, conf: ConfidenceResult, blocks: list):
         unsafe_allow_html=True,
     )
 
-    # Consistency red box
-    result = compare_sources(metric, blocks)
+    # Consistency red box (compare_sources works on Facts — pass raw blocks)
+    raw_facts = [b for b in blocks]  # unused placeholder
+    # Note: compare_sources below is called with the *adapted* blocks — but
+    # compare_sources expects Facts. We use raw Facts from metric_sources()
+    # above for that purpose (see callers). Here we have adapted dicts.
+
+    # Consistency red box — call with raw Facts via metric_sources
+    # (we're inside build_answer; caller passes blocks as Facts) — so we need
+    # the raw Facts too. Simplest: redo metric_sources lookup.
+    from mock_data import metric_sources as _ms
+    raw_facts_for_consistency = _ms(metric)
+    result = compare_sources(metric, raw_facts_for_consistency)
     inconsistency = format_inconsistency(result)
     if inconsistency:
         st.markdown(inconsistency.replace("\n", "\n\n"))
@@ -173,19 +226,20 @@ def build_answer(metric: str, conf: ConfidenceResult, blocks: list):
     st.markdown("**Click any superscript to jump to the source block →**")
     cols = st.columns(len(blocks) if blocks else 1)
     for i, (col, b) in enumerate(zip(cols, blocks)):
-        if col.button(f"[{i+1}] p{b.page} · {b.source_type}", key=f"sup_{metric}_{i}"):
+        if col.button(f"[{i+1}] p{b['page']} · {b['source_type']}", key=f"sup_{metric}_{i}"):
             st.session_state[f"focus_{metric}"] = [b]
             st.rerun()
 
     # Also show all sources (for the "evidence graph" view)
     with st.expander("🔎 Full evidence graph"):
         for i, b in enumerate(blocks):
+            footnote_text = f"footnote {b['footnote_id']}" if b["footnote_id"] else ""
             st.markdown(
-                f"[{i+1}] **p{b.page}** · {b.source_type} · "
-                f"`{b.value} {b.unit}` · "
-                f"{'footnote ' + b.footnote_id if b.footnote_id else ''}"
+                f"[{i+1}] **p{b['page']}** · {b['source_type']} · "
+                f"`{b['value']} {b['unit']}` · "
+                f"{footnote_text}"
             )
-            st.caption(f"> {b.text_snippet}")
+            st.caption(f"> {b['text_snippet']}")
 
 
 # ---------------------------------------------------------------------------
@@ -260,15 +314,18 @@ with col_pdf:
     st.header("📄 Source PDF Preview")
     st.caption("Click a superscript in the left panel → the relevant page and highlighted block appear here.")
 
-    # Show all blocks for the last focused metric, or all blocks if nothing focused
-    all_blocks = get_evidence_blocks()
+    # Show all blocks for the last focused metric, or all Facts (normalized pipeline)
+    all_facts = get_mock_facts()
     visible_blocks = []
     if query:
         metric = KNOWN_METRICS.get(query, query)
         focus_key = f"focus_{metric}"
-        visible_blocks = st.session_state.get(focus_key, metric_sources(metric))
+        if st.session_state.get(focus_key):
+            visible_blocks = st.session_state[focus_key]
+        else:
+            visible_blocks = metric_sources(metric)
     else:
-        visible_blocks = all_blocks
+        visible_blocks = all_facts  # all normalized Facts
 
     render_pdf_preview(visible_blocks)
 
