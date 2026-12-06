@@ -1,0 +1,71 @@
+# Accounting articulation rules (declarative YAML).
+# The rule_engine loads these via load_rules() and interprets the DSL.
+# "Rules are an asset" — anyone can add a rule without touching Python.
+
+# Rule DSL:
+#   rule_id:        unique identifier
+#   description:    human-readable purpose
+#   inputs:         list of metric_ids required to evaluate this rule
+#   expression:      RHS = LHS form (left_expr = right_expr), evaluated by evaluator
+#   tolerance_pct:   allowed mismatch before flag (overrides global TOLERANCE)
+#   category:        BS | IS | CF | RED_FLAG | MODEL
+
+---
+rule_id: BS-IDENTITY
+description: "Balance sheet identity: total_asset = total_liability + total_equity"
+inputs:
+  - total_asset
+  - total_liability
+  - total_equity
+expression: "x == y + z"
+variables:
+  x: total_asset
+  y: total_liability
+  z: total_equity
+tolerance_pct: 0.2
+category: BS
+
+---
+rule_id: IS-GROSS-PROFIT
+description: "Income statement: operating_revenue − operating_cost = gross_profit"
+inputs:
+  - operating_revenue
+  - operating_cost
+  - gross_profit
+expression: "x - y == z"
+variables:
+  x: operating_revenue
+  y: operating_cost
+  z: gross_profit
+tolerance_pct: 0.2
+category: IS
+
+---
+rule_id: CF-SUM
+description: "Cash flow: operating + investing + financing = net change"
+inputs:
+  - operating_cf_net
+  - investing_cf_net
+  - financing_cf_net
+  - cf_net
+expression: "a + b + c == d"
+variables:
+  a: operating_cf_net
+  b: investing_cf_net
+  c: financing_cf_net
+  d: cf_net
+tolerance_pct: 0.2
+category: CF
+
+---
+rule_id: BS-DEBT-RATIO-CAP
+description: "Debt ratio (total_liability / total_asset) < 70%"
+inputs:
+  - total_liability
+  - total_asset
+expression: "x / y < 0.7"
+variables:
+  x: total_liability
+  y: total_asset
+tolerance_pct: 0.5
+category: BS

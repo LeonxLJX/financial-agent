@@ -1,0 +1,58 @@
+# Red-flag rules (handover spec P2-1).
+# All produce WARN status when threshold is exceeded; INCOMPLETE when inputs missing.
+
+---
+rule_id: RF-1
+description: "商誉 / 净资产 > 30%"
+inputs: [goodwill, total_equity]
+expression: "goodwill / total_equity > 0.3"
+threshold_pct: 30
+category: red_flag
+
+---
+rule_id: RF-2
+description: "应计质量 — |(净利润-OCF)/净利润| > 80%"
+inputs: [net_profit, operating_cf_net]
+expression: "abs((np - ocf) / np) > 0.8"
+threshold_pct: 80
+category: red_flag
+
+---
+rule_id: RF-3
+description: "现金流覆盖 — OCF / |NP| < 0.5"
+inputs: [operating_cf_net, net_profit]
+expression: "ocf / abs(np) < 0.5"
+threshold_value: 0.5
+category: red_flag
+
+---
+rule_id: RF-4
+description: "债务比率 > 70%"
+inputs: [total_liability, total_asset]
+expression: "tl / ta > 0.7"
+threshold_pct: 70
+category: red_flag
+
+---
+rule_id: RF-5
+description: "ROA < 3%"
+inputs: [net_profit, total_asset]
+expression: "np / ta < 0.03"
+threshold_pct: 3
+category: red_flag
+
+---
+rule_id: RF-6
+description: "毛利率 < 15%"
+inputs: [operating_revenue, gross_profit]
+expression: "gp / rev < 0.15"
+threshold_pct: 15
+category: red_flag
+
+---
+rule_id: RF-7
+description: "三费 / 营收 > 50%"
+inputs: [selling_expense, admin_expense, research_expense, operating_revenue]
+expression: "(sell + admin + rd) / rev > 0.5"
+threshold_pct: 50
+category: red_flag
