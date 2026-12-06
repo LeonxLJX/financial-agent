@@ -15,7 +15,7 @@ from mock_data import EvidenceBlock
 
 # Tolerance (absolute). In real code, metric-dependent (e.g. 0.5% of value
 # for large numbers, 1% for percentages). Hardcoded here for demo.
-TOLERANCE = 0.02  # 2% of the value range
+TOLERANCE = 0.002  # 0.2% — material for financial reporting
 
 
 @dataclass
