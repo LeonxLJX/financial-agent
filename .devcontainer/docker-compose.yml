@@ -1,0 +1,7 @@
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/python:1-3.12-bullseye
+    command: sleep infinity
+    volumes:
+      - /workspaces/financial-agent:/workspaces/financial-agent
+    working_dir: /workspaces/financial-agent

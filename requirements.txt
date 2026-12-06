@@ -1,0 +1,2 @@
+# Streamlit app — auditable financial agent demo
+streamlit>=1.32.0
