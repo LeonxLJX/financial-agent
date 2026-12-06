@@ -261,3 +261,135 @@ Detailed classification of the open-source ecosystem + copyable components + our
 | 5 | Record 1-minute demo, package Jidu materials | — | Demo script + application form |
 
 Demo implementation skeleton lives in [`demo/`](./demo/).
+
+---
+
+## Technical Architecture: Decouple LLM from Truth Judgment
+
+> **Jidu narrative line:** *"We decouple the LLM from the truth judgment. The LLM extracts candidate facts, while a deterministic accounting rule engine and evidence graph decide consistency, with every number traceable back to its original PDF block. This eliminates hallucination for financial audit scenarios."*
+
+The core insight: **verification is neither string matching nor LLM guesswork.** It is a four-layer pipeline — fact normalization → dual verification engines → audit provenance DAG → LLM boundary control — where the LLM is only a candidate-fact extractor, never the final arbiter.
+
+### Layer 1 — Fact Normalization (Ontology)
+
+Normal open-source pattern: LLM reads a sentence and directly emits `revenue = 1234`. The same metric is named differently across main text, tables, and footnotes — so side-by-side comparison produces false conflicts.
+
+**Our pattern:** A stable financial ontology, expressed as structured labels, not prompt text.
+
+Each normalized fact carries:
+
+| Field | Purpose |
+|---|---|
+| `metric_id` | Stable ID (`operating_cash_flow`, `net_profit`) |
+| `valuation_basis` | Consolidated vs. parent-only, YoY vs. period-end, non-recurring included, restated or not |
+| `unit`, `currency`, `period` | Units, RMB/USD, annual/half-year |
+| `document_id + page + bbox + block_id` | Exact source location |
+| `source_type` | `xbrl` / `table` / `main_text` / `footnote` / `ocr` |
+
+**LLM boundary:** the LLM extracts candidate facts. A normalizer maps them to canonical metric IDs plus valuation-basis tags. Only facts that share `(metric_id, valuation_basis, period)` are compared. Facts with *different* valuation bases are **not flagged as conflicts** — they are different things.
+
+This converts "口径歧义" from LLM free-form explanation into structured labels, downstream-verifiable by a deterministic engine.
+
+### Layer 2 — Dual Verification Engines (Core Moat)
+
+Two separate lines. Never mixed.
+
+#### A. Deterministic Articulation Rule Engine
+
+Declarative rules in a simple DSL, not hand-written if-else.
+
+```
+balance_sheet:   total_asset     = total_liability + total_equity
+cashflow:        ocf_derivation  check
+income:          ebitda          reconciliation
+```
+
+Rules come directly from accounting standards — **deterministic, reproducible, exportable to auditors.**
+
+Input: normalized fact graph.
+Output:
+
+| Status | Meaning |
+|---|---|
+| ✅ PASS | Equality holds within tolerance |
+| ⚠️ MISMATCH | Numerical gap computed, both sides traced to source blocks |
+| ❌ INCOMPLETE | Required facts missing — cannot verify |
+
+Key: **every conflict carries a derivation path.** Not just "inconsistent" — but:
+> Total assets = 1000 (p12 table), liabilities + equity = 992 (p14 footnote), Δ = 8.
+
+Virtually no open-source project has an independent rule interpreter. They delegate to the LLM. That is our technical wedge.
+
+#### B. Cross-Evidence Consensus (Soft Verification)
+
+For statements without hard accounting equalities — e.g., management discussion vs. financial table both claiming revenue X. Multi-source voting on the fact graph:
+
+1. Collect all evidence nodes sharing `(metric_id, valuation_basis, period)`.
+2. Weight each by source-type trust: `XBRL > table > footnote > main_text > OCR`.
+3. Numerical cluster analysis. If two far-separated clusters form → conflict.
+4. Final score = **evidence-consensus score** × **evidence-quality weight** − **conflict penalty**.
+
+This is clustering + weighted graph, not "LLM thinks they're similar."
+
+### Layer 3 — Audit Provenance DAG
+
+Every verification conclusion produces a directed acyclic graph:
+
+```
+[Conclusion + Confidence]   ← root
+         │
+  [Rule Calc / Consensus Vote]
+         │
+  [Normalization + Unit Conv + Basis Align]
+         │
+  [Original PDF Block + bbox + Hash]   ← leaves
+```
+
+**Exportable forms:**
+
+- Audit report JSON for compliance
+- Interactive visualization (click any conclusion → traverse back to the original PDF location — the clickable back-reference)
+
+**Bonus: block hash locking.** Original text blocks are hashed. If the PDF is ever replaced or modified, the evidence hash no longer matches → all prior verification results are invalidated. Auditors love this.
+
+### Layer 4 — LLM Boundary Control (Honest Refusal)
+
+The LLM is never the final authority. The full flow:
+
+```
+User question
+  → retrieve evidence blocks
+  → extract candidate facts (LLM)
+  → normalize to canonical IDs
+  → run both verification engines
+```
+
+| Engine Output | System Response |
+|---|---|
+| Verify pass + sufficient evidence | Assemble answer with full DAG back-links |
+| Evidence conflicts | *Do not force a number.* List both sources, flag conflict |
+| No matching evidence | **Fixed branch output:** *"I do not have supporting evidence."* LLM is forbidden from filling gaps |
+
+Most financial RAG treats the LLM as the endpoint. We treat it as a **fact-extraction worker.** The deterministic engine is the arbiter. That architectural difference is why this is not a clone.
+
+### Comparison Table (For Judges)
+
+| Typical Open-Source FinAgent | Our Design |
+|---|---|
+| LLM outputs answer, appends a page number | Independent fact ontology + evidence DAG. Verification engine decides, not the LLM |
+| Prompt guessing for metric valuation basis | Declarative normalizer → metric ID + structured basis tags |
+| Similarity retrieval only; no articulation | Deterministic accounting rule interpreter + soft consensus clustering |
+| "Confidence" = LLM internal probability | Interpretable score: consensus × quality − conflict penalty |
+| Source = a text snippet reference | bbox + page + block hash + clickable anchor |
+
+### Updated 5-Day MVP (Jidu Demo Target)
+
+| Day | Task | Reuse | Add |
+|---|---|---|---|
+| 1 | Docling PDF ingestion → blocks with page + bbox + block hash | Docling parser | A-share layout adaptation |
+| 2 | Lightweight financial ontology + normalizer | — | Canonical metric IDs + basis tags |
+| 3 | Mini rule interpreter → 3–5 articulation rules (balance sheet identity, simple CF checks) | — | Rule DSL, mismatch derivation path output |
+| 4 | Consensus voting + conflict flag + no-evidence refusal | — | Evidence-weighted clustering, forced refusal gate |
+| 5 | Frontend chain: click conclusion → jump PDF block; record video | Streamlit | Clickable bbox overlay, DAG trace view |
+
+Minimal Python prototype of all four layers lives in [`demo/`](./demo/): `ontology.py`, `rule_engine.py`, `evidence_dag.py`, `consistency.py`, `confidence.py`.
