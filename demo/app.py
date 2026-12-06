@@ -151,11 +151,12 @@ def build_answer(metric: str, conf: ConfidenceResult, blocks: list):
 
     # Confidence pill
     pill_color = {"Strong": "#2ea043", "Moderate": "#d29922", "Weak": "#cf222e"}[conf.score_label]
+    pill_html = (
+        f'<span style="background:{pill_color}; color:white; padding:2px 10px; '
+        f'border-radius:12px; font-size:12px;">{CONFIDENCE_EMOJI[conf.score_label]}</span>'
+    )
     st.markdown(
-        f"<span style="
-        f"background:{pill_color}; color:white; padding:2px 10px; border-radius:12px; "
-        f"font-size:12px;">{CONFIDENCE_EMOJI[conf.score_label]}</span>"
-        f" · evidence count: {conf.evidence_count} · agreement: {conf.agreement_level}",
+        pill_html + f" · evidence count: {conf.evidence_count} · agreement: {conf.agreement_level}",
         unsafe_allow_html=True,
     )
 
@@ -207,17 +208,38 @@ with col_query:
     )
     st.session_state.uploaded_file = uploaded
 
-    # Step 2: Ask a question (preset options + free-text)
+    # Step 2: Ask a question — show all 3 demo queries by default so the
+    # page is self-contained even without user interaction.
     st.divider()
-    st.subheader("Step 2 — Ask a question")
+    st.subheader("Step 2 — Ask a question (all 3 demo cases rendered below)")
+
+    DEMO_CASES = [
+        ("🔴 REFUSE — no evidence", "overseas revenue as % of total?"),
+        ("🟡 CONFLICT — values disagree", "2024 operating revenue?"),
+        ("🟢 PASS — sources agree", "2024 operating cash flow net?"),
+    ]
+    st.caption(
+        "Three scenarios rendered simultaneously. Every number is clickable "
+        "→ the PDF preview on the right jumps to the exact source block."
+    )
+    for label, query in DEMO_CASES:
+        with st.expander(f"▶ {label}", expanded=True):
+            metric = KNOWN_METRICS.get(query, query)
+            conf = confidence_score(metric)
+            blocks = metric_sources(metric)
+            build_answer(metric, conf, blocks)
+
+    # Preset selector for interactive use (default = first interactive case)
+    st.divider()
+    st.caption("Interactive mode — pick one, page re-runs:")
     preset = st.selectbox(
-        "Pick one of the demo questions (or type free text below):",
+        "Or ask your own:",
         ["", "2024 operating revenue?",
          "2024 operating cash flow net?",
          "overseas revenue as % of total?"],
         key="preset",
     )
-    free = st.text_input("Or type your own (metric must match our mock data):",
+    free = st.text_input("Type a metric id:",
                          key="free", placeholder="e.g. operating_revenue")
     query = free.strip() or preset.strip()
 
@@ -225,15 +247,7 @@ with col_query:
         metric = KNOWN_METRICS.get(query, query)
         conf = confidence_score(metric)
         blocks = metric_sources(metric)
-
-        # Which blocks to highlight in PDF panel? If user clicked a superscript,
-        # focus just on that one. Otherwise show all.
-        focus_key = f"focus_{metric}"
-        focus_blocks = st.session_state.get(focus_key, blocks)
-
         build_answer(metric, conf, blocks)
-
-        # Audit log entry
         st.session_state.query_history.append({
             "query": query,
             "metric": metric,
