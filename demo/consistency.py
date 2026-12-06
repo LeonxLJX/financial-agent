@@ -10,7 +10,7 @@ NOT vector similarity. Numeric + accounting-standard checks:
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from mock_data import EvidenceBlock
+from ontology import Fact  # Consistency engine works on Facts, not EvidenceBlocks
 
 
 # Tolerance (absolute). In real code, metric-dependent (e.g. 0.5% of value
@@ -21,18 +21,19 @@ TOLERANCE = 0.002  # 0.2% — material for financial reporting
 @dataclass
 class ConsistencyCheckResult:
     metric: str
-    sources: List[EvidenceBlock]
+    facts: List[Fact]
     consistent: bool
     values: List[float]
-    max_diff_pct: float          # Largest pairwise difference as % of mean
-    flagged_pairs: List[Tuple[int, int, float]]  # (idx_a, idx_b, diff_pct)
+    max_diff_pct: float
+    flagged_pairs: List[Tuple[int, int, float]]
 
 
-def compare_sources(metric: str, blocks: List[EvidenceBlock]) -> ConsistencyCheckResult:
+def compare_sources(metric: str, facts: List[Fact]) -> ConsistencyCheckResult:
     """
-    Check whether all evidence blocks for the same metric agree within tolerance.
+    Check whether all normalized Facts for the same metric agree within tolerance.
+    Works on Facts (the unified pipeline output), never on EvidenceBlocks directly.
     """
-    values = [b.value for b in blocks]
+    values = [f.value for f in facts]
     mean_val = sum(values) / len(values) if values else 0.0
 
     flagged_pairs = []
@@ -48,7 +49,7 @@ def compare_sources(metric: str, blocks: List[EvidenceBlock]) -> ConsistencyChec
 
     return ConsistencyCheckResult(
         metric=metric,
-        sources=blocks,
+        facts=facts,
         consistent=len(flagged_pairs) == 0,
         values=values,
         max_diff_pct=round(max_diff_pct, 2),
@@ -57,18 +58,15 @@ def compare_sources(metric: str, blocks: List[EvidenceBlock]) -> ConsistencyChec
 
 
 def format_inconsistency(result: ConsistencyCheckResult) -> Optional[str]:
-    """
-    Render a human-readable inconsistency warning (the red box in the UI).
-    Returns None if consistent.
-    """
-    if result.consistent or len(result.sources) < 2:
+    if result.consistent or len(result.facts) < 2:
         return None
 
     lines = [f"⚠️ **Numeric inconsistency** for `{result.metric}`:"]
-    for i, block in enumerate(result.sources):
-        lines.append(
-            f"  • {block.source_type} (p{block.page}, {block.footnote_id or '—'}): "
-            f"**{block.value} {block.unit}**"
-        )
+    for i, fact in enumerate(result.facts):
+        s = fact.source
+        sid = f"{s.source_type}" if s else "unknown"
+        spg = f"p{s.page}" if s else "?"
+        fn = f", {s.footnote_id}" if s and s.footnote_id else ""
+        lines.append(f"  • {sid} ({spg}{fn}): **{fact.value} {fact.unit}**")
     lines.append(f"Max pairwise difference: **{result.max_diff_pct}%**")
     return "\n".join(lines)

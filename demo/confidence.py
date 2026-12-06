@@ -1,24 +1,18 @@
 """
 confidence.py — Quantified confidence scoring + honest refusal.
 
-Evidence source hierarchy (higher = more trustworthy):
-  xbrl  >  table  >  main_text  >  footnote  >  ocr
+Works on Fact (unified pipeline output), never EvidenceBlocks.
+Evidence source hierarchy: xbrl > table > main_text > footnote > ocr.
 """
 
 from dataclasses import dataclass
 from typing import List, Optional
 
-from mock_data import EvidenceBlock, metric_sources
+from ontology import Fact, SOURCE_TRUST
+from mock_data import get_mock_facts
 
-SOURCE_RANK = {
-    "xbrl": 5,
-    "table": 4,
-    "main_text": 3,
-    "footnote": 2,
-    "ocr": 1,
-}
 
-REFUSE_THRESHOLD_SOURCES = 1   # Need ≥1 evidence block to answer
+REFUSE_THRESHOLD_SOURCES = 1   # Need ≥1 fact to answer
 REFUSE_THRESHOLD_RANK = 2      # Need at least footnote-level quality
 
 
@@ -26,74 +20,64 @@ REFUSE_THRESHOLD_RANK = 2      # Need at least footnote-level quality
 class ConfidenceResult:
     metric: str
     evidence_count: int
-    agreement_level: float          # 0–1: how well sources agree (1.0 = perfect)
+    agreement_level: float
     top_source_rank: int
-    score: float                    # 0–1 overall
-    score_label: str                # "Strong" | "Moderate" | "Weak"
+    score: float
+    score_label: str
     should_refuse: bool
     refusal_reason: Optional[str]
 
 
-def score(metric: str) -> ConfidenceResult:
-    blocks = metric_sources(metric)
+def score(metric_id: str, entity_id: str = "", fiscal_year: Optional[int] = None) -> ConfidenceResult:
+    """
+    Score confidence for all Facts matching a metric_id (optionally filtered
+    to one entity + fiscal period). Facts come from get_mock_facts() in demo;
+    in production this is the normalizer output.
+    """
+    all_facts = get_mock_facts()
+    facts = [f for f in all_facts if f.metric_id == metric_id]
+    if entity_id:
+        facts = [f for f in facts if f.entity_id == entity_id]
+    if fiscal_year is not None:
+        facts = [f for f in facts if f.fiscal_year == fiscal_year]
 
-    if len(blocks) == 0:
+    if len(facts) == 0:
         return ConfidenceResult(
-            metric=metric,
-            evidence_count=0,
-            agreement_level=0.0,
-            top_source_rank=0,
-            score=0.0,
-            score_label="Weak",
-            should_refuse=True,
-            refusal_reason=f"No evidence found for `{metric}` in the document.",
+            metric=metric_id,
+            evidence_count=0, agreement_level=0.0, top_source_rank=0,
+            score=0.0, score_label="Weak", should_refuse=True,
+            refusal_reason=f"No evidence found for `{metric_id}` in the document.",
         )
 
-    # Agreement: 1 - (std / mean), clamped to [0, 1]
-    values = [b.value for b in blocks]
+    values = [f.value for f in facts]
     mean = sum(values) / len(values)
-    if mean == 0:
-        agreement = 1.0
-    else:
-        variance = sum((v - mean) ** 2 for v in values) / len(values)
-        agreement = max(0.0, min(1.0, 1.0 - (variance ** 0.5) / mean))
+    agreement = (1.0 if mean == 0
+                 else max(0.0, min(1.0, 1.0 - (sum((v - mean) ** 2 for v in values)
+                                                  / len(values)) ** 0.5 / mean)))
 
-    top_rank = max(SOURCE_RANK.get(b.source_type, 0) for b in blocks)
-    rank_norm = top_rank / 5.0  # 0–1
+    top_rank = max(SOURCE_TRUST.get(f.source.source_type if f.source else "ocr", 0)
+                   for f in facts)
+    rank_norm = top_rank / 5.0
+    evidence_norm = min(1.0, len(facts) / 3.0)
+    score_val = round(0.45 * agreement + 0.30 * rank_norm + 0.25 * evidence_norm, 3)
 
-    evidence_norm = min(1.0, len(blocks) / 3.0)  # Diminishing returns after 3 sources
+    label = ("Strong" if score_val >= 0.75
+             else "Moderate" if score_val >= 0.45 else "Weak")
 
-    score = round(0.45 * agreement + 0.30 * rank_norm + 0.25 * evidence_norm, 3)
-
-    if score >= 0.75:
-        label = "Strong"
-    elif score >= 0.45:
-        label = "Moderate"
-    else:
-        label = "Weak"
-
-    should_refuse = (
-        len(blocks) < REFUSE_THRESHOLD_SOURCES
-        or top_rank < REFUSE_THRESHOLD_RANK
-    )
-
-    refusal_reason = None
+    should_refuse = len(facts) < REFUSE_THRESHOLD_SOURCES or top_rank < REFUSE_THRESHOLD_RANK
     if should_refuse:
-        if len(blocks) < REFUSE_THRESHOLD_SOURCES:
-            refusal_reason = f"No evidence found for `{metric}`."
-        else:
-            refusal_reason = (
-                f"Only low-quality evidence found (rank {top_rank}). "
-                f"Cannot reliably confirm `{metric}`."
-            )
+        reason = ("No evidence found." if len(facts) < REFUSE_THRESHOLD_SOURCES
+                  else f"Only low-quality evidence found (rank {top_rank}).")
+    else:
+        reason = None
 
     return ConfidenceResult(
-        metric=metric,
-        evidence_count=len(blocks),
+        metric=metric_id,
+        evidence_count=len(facts),
         agreement_level=round(agreement, 3),
         top_source_rank=top_rank,
-        score=score,
+        score=score_val,
         score_label=label,
         should_refuse=should_refuse,
-        refusal_reason=refusal_reason,
+        refusal_reason=reason,
     )
