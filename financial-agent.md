@@ -213,3 +213,51 @@ What counts as "gross margin improving"? When do you use weighted ROE vs. dilute
 **Others sell "faster research reports." We sell "reports someone will sign their name to."**
 
 **The financial industry doesn't pay for efficiency. It pays for "being able to explain what happened when something goes wrong."**
+
+---
+
+## Open-Source Landscape — What We Build On, What Is Uniquely Ours
+
+Detailed classification of the open-source ecosystem + copyable components + our three-layer moat is in [`open-source-benchmarks.md`](./open-source-benchmarks.md). Summary below.
+
+### Three Ecosystem Categories
+
+| Category | Examples | Goal |
+|---|---|---|
+| Multi-agent investment research | TradingAgents, FinRobot, Vibe‑Research | Write reports, debate bulls/bears |
+| Document RAG / financial parsing | Docling, sec‑parser, FinRAG, dd‑agents | Extract text + structure from filings |
+| Data acquisition layer | OpenEDGAR, a‑stock‑data | Pull announcements, prices, XBRL |
+
+**None natively does:** clickable page-level back-references + cross-position numeric consistency + honest refusal.
+
+### Copyable (Architecture, Pipelines, Components)
+
+- **Docling** → PDF ingestion with page + bbox metadata (perfect for provenance)
+- **TradingAgents + LangGraph** → multi-agent orchestration, state machine
+- **FinRobot** → financial metric extraction prompt patterns
+- **FinRAG / dd‑agents** → grounded-citation architecture, refusal mechanism
+- **a‑stock‑data** → A-share document feed as data-supply layer
+
+### Uniquely Ours (Hard to Copy)
+
+1. **Clickable page-level back-references** — frontend locates exact bbox in PDF and highlights it, not just a page number.
+2. **Cross-position numeric consistency engine** — numeric + accounting-standard checks (main text / tables / footnotes / MD&A must agree; articulation like assets = liabilities + equity). Rule engine, not vector similarity.
+3. **Quantified confidence scoring + honest refusal** — score based on source hierarchy (XBRL > tables > text > OCR) + multi-source agreement; default refusal when evidence is missing.
+
+### Narrative Distinction
+
+**What others say:** *"We build a financial agent that auto-writes research reports, picks stocks, extracts financial data."*
+
+**What we say:** *"We build an auditable financial agent that fixes financial-AI hallucination. Click any number and jump back to the original page. The system auto-checks report-articulation conflicts. If evidence is missing, it refuses to answer."*
+
+### Updated 5-Day MVP (Jidu Demo Target)
+
+| Day | Task | Reuse | Add |
+|---|---|---|---|
+| 1 | Docling + LangGraph ingestion; evidence blocks with page + bbox | Docling parser, LangGraph, FinRAG grounded-citation | A-share layout adaptation |
+| 2 | Page-jump frontend back-reference | Streamlit | Clickable bbox overlay on PDF preview |
+| 3 | Numeric consistency logic | — | Same metric across 3 positions → auto-detect mismatch, highlight red |
+| 4 | Confidence scoring + no-evidence refusal branch | — | Evidence-type hierarchy + forced refusal gate |
+| 5 | Record 1-minute demo, package Jidu materials | — | Demo script + application form |
+
+Demo implementation skeleton lives in [`demo/`](./demo/).

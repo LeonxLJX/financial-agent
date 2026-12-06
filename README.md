@@ -29,12 +29,20 @@ The gap is empty not because it's technically hard, but because it requires **pr
 
 | File | Description |
 |---|---|
-| [`financial-agent.md`](./financial-agent.md) | Full product plan — feature modules, audit model design, 5-day demo, pricing |
+| [`financial-agent.md`](./financial-agent.md) | Full product plan — feature modules, audit model design, narrative, updated 5-day MVP, pricing |
+| [`open-source-benchmarks.md`](./open-source-benchmarks.md) | Ecosystem classification (3 buckets), what to copy (Docling / LangGraph / FinRobot / FinRAG / a-stock-data), what is uniquely ours |
+| [`demo/`](./demo/) | Runnable Streamlit skeleton — clickable back-references, numeric consistency checking, honest refusal. Runs out of the box with mock data. |
 
 ## Quick Spec
 
-- **5-day demo path:** PDF page localization → structured extraction with superscripts → akshare-backed filtering → audit log + confidence tags → single-page web UI + sample report
+- **5-day demo path:** Docling+LangGraph ingestion → clickable bbox overlay → consistency engine → confidence+refusal → record Jidu video
 - **Pricing:** Seat-based (20K–50K RMB / analyst / year) + per-report (5K–20K RMB / deep-dive)
-- **Moat:** System designed for "leaving traces" from day one — cannot be bolted on afterward
+- **Moat (3 layers):** Clickable bbox anchors + numeric+accounting consistency rule engine + evidence-hierarchy refusal gate — all designed in from day one, not bolted on
+
+## Narrative
+
+What open-source and startups say: *"We build a financial agent that auto-writes research reports, picks stocks, extracts financial data."*
+
+**What we say:** *"We build an auditable financial agent that fixes financial-AI hallucination. Click any number and jump back to the original page. The system auto-checks report-articulation conflicts. If evidence is missing, it refuses to answer."*
 
 All content in this repository is written in English and released publicly.
